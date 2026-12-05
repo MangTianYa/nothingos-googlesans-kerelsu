@@ -1,0 +1,6 @@
+id=nothing_google_sans
+name=Nothing OS Google Sans (Flex)
+version=v1.0.4
+versionCode=104
+author=Antigravity
+description=Replaces Android system default fonts with Google Sans Flex + Google Sans fallback on Nothing OS (Android 15+), supporting dynamic system font weight (wght 1-1000) while keeping NDot/NType, CJK, and Emoji intact. Validates the patched XML before writing and refuses non-Nothing devices unless FORCE_INSTALL=1.

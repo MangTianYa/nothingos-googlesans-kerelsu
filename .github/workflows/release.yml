@@ -1,0 +1,152 @@
+name: Build and Release KernelSU Module
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Create/update GitHub Release for module.prop version'
+        required: false
+        default: 'true'
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Unix LF line endings and shell syntax
+        run: |
+          for f in module.prop customize.sh patch_xml.awk common.sh boot-completed.sh service.sh action.sh OFL.txt tests/run_tests.sh; do
+            if grep -q $'\r' "$f"; then
+              echo "::error file=$f::CRLF detected; expected Unix LF"
+              exit 1
+            fi
+          done
+          for s in customize.sh common.sh boot-completed.sh service.sh action.sh tests/run_tests.sh; do
+            sh -n "$s"
+          done
+
+      - name: Run regression tests (default awk & strict POSIX awk)
+        run: |
+          sh tests/run_tests.sh
+          if command -v gawk >/dev/null 2>&1; then
+            tmpbin="$(mktemp -d)"
+            printf '#!/bin/sh\nexec gawk --posix "$@"\n' > "$tmpbin/posix-awk"
+            chmod +x "$tmpbin/posix-awk"
+            AWK_BIN="$tmpbin/posix-awk" sh tests/run_tests.sh
+            rm -rf "$tmpbin"
+          fi
+
+      - name: Validate XML outputs with libxml2 (xmllint)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libxml2-utils
+          mkdir -p /tmp/xml_check
+          awk -v mode=fallback -v module_ver=ci -f patch_xml.awk tests/font_fallback_aosp15.xml > /tmp/xml_check/fb.xml
+          awk -v mode=legacy -v module_ver=ci -f patch_xml.awk tests/fonts_aosp15.xml > /tmp/xml_check/lg.xml
+          awk -v mode=oem -v module_ver=ci -f patch_xml.awk tests/fonts_customization_nothing.xml > /tmp/xml_check/oem.xml
+          xmllint --noout /tmp/xml_check/fb.xml /tmp/xml_check/lg.xml /tmp/xml_check/oem.xml
+          rm -rf /tmp/xml_check
+
+      - name: Package KernelSU module ZIP
+        id: pkg
+        run: |
+          VERSION="$(grep '^version=' module.prop | head -n1 | cut -d= -f2 | tr -d ' \r\n')"
+          [ -n "$VERSION" ] || { echo "Failed to read version from module.prop"; exit 1; }
+          if [[ "$GITHUB_REF" == refs/tags/v* ]] && [ "$GITHUB_REF_NAME" != "$VERSION" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match module.prop version=$VERSION"
+            exit 1
+          fi
+          mkdir -p dist
+          ZIP_NAME="nothing-google-sans-${VERSION}.zip"
+          ZIP_PATH="dist/${ZIP_NAME}"
+          python3 - "$ZIP_PATH" <<'PY'
+          import os, sys, zipfile
+
+          out_zip = sys.argv[1]
+          include_files = [
+              "module.prop",
+              "customize.sh",
+              "patch_xml.awk",
+              "common.sh",
+              "boot-completed.sh",
+              "service.sh",
+              "action.sh",
+              "OFL.txt",
+              "system/fonts/Roboto-Regular.ttf",
+              "system/fonts/DroidSans.ttf",
+              "system/fonts/RobotoStatic-Regular.ttf",
+          ]
+          with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+              for rel in include_files:
+                  if not os.path.isfile(rel):
+                      raise FileNotFoundError(f"Missing required module file: {rel}")
+                  with open(rel, "rb") as f:
+                      data = f.read()
+                  if rel.endswith((".sh", ".awk", ".prop", ".txt")) and b"\r" in data:
+                      raise ValueError(f"CRLF detected in {rel}")
+                  zi = zipfile.ZipInfo(rel)
+                  zi.date_time = (2026, 1, 1, 0, 0, 0)
+                  zi.create_system = 3  # Unix
+                  mode = 0o755 if rel.endswith(".sh") else 0o644
+                  zi.external_attr = (0o100000 | mode) << 16
+                  zf.writestr(zi, data)
+
+          with zipfile.ZipFile(out_zip, "r") as zf:
+              names = zf.namelist()
+              assert names == include_files, f"Unexpected entries: {names}"
+              bad = zf.testzip()
+              assert bad is None, f"Corrupt zip entry: {bad}"
+              for rel in include_files:
+                  assert zf.getinfo(rel).file_size == os.path.getsize(rel)
+          print(f"Verified {out_zip}: {len(include_files)} entries")
+          PY
+          unzip -t "$ZIP_PATH"
+          (cd dist && sha256sum "$ZIP_NAME" > "${ZIP_NAME}.sha256")
+          cat "dist/${ZIP_NAME}.sha256"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "zip_name=$ZIP_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nothing-google-sans-${{ steps.pkg.outputs.version }}
+          path: dist/*
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.pkg.outputs.version }}"
+          ZIP_PATH="dist/${{ steps.pkg.outputs.zip_name }}"
+          SHA_PATH="${ZIP_PATH}.sha256"
+          SHA="$(cut -d' ' -f1 "$SHA_PATH")"
+          cat > dist/RELEASE_NOTES.md <<EOF
+          Nothing OS Google Sans (Flex) ${TAG}
+
+          - 主字体：Google Sans Flex v5.000（\`wght 1–1000\`、\`wdth\`、\`slnt\`、\`opsz\`）
+          - 回退链：Google Sans v14.000（西里尔 / 希腊）+ Roboto Classic v3.016（\`RobotoFB\`）
+          - 适配：动态修补 \`font_fallback.xml\` / \`fonts.xml\` / \`ntfonts.xml\` / \`fonts_customization.xml\`，完整保留 \`NDot\` / \`NType\` / \`Lettera\` / \`GeistMono\` / \`CJK\` / \`Emoji\`
+          - SHA256：\`${SHA}\`
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP_PATH" "$SHA_PATH" --clobber
+            gh release edit "$TAG" -F dist/RELEASE_NOTES.md
+          else
+            gh release create "$TAG" "$ZIP_PATH" "$SHA_PATH" \
+              --title "Nothing OS Google Sans (Flex) ${TAG}" \
+              -F dist/RELEASE_NOTES.md
+          fi

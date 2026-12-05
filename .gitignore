@@ -1,0 +1,10 @@
+# Built KernelSU module zips (published via GitHub Releases / CI)
+*.zip
+*.sha256
+
+# Installer / runtime scratch artifacts
+.patch.*
+.links.*
+service.log
+*.bak
+*.tmp

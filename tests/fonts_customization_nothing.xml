@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Representative Nothing OS style OEM customization fixture (not a device dump).
+     Every direct child follows the AOSP FontCustomizationParser schema. -->
+<fonts-modification>
+    <family customizationType="new-named-family" name="google-sans">
+        <font weight="400" style="normal">GoogleSans-Regular.ttf</font>
+        <font weight="500" style="normal">GoogleSans-Medium.ttf</font>
+        <font weight="700" style="normal">GoogleSans-Bold.ttf</font>
+    </family>
+    <family customizationType="new-named-family" name="inter">
+        <font weight="400" style="normal">Inter-Regular.otf</font>
+        <font weight="500" style="normal">Inter-Medium.otf</font>
+        <font weight="400" style="italic">Inter-Italic.otf</font>
+    </family>
+    <family customizationType="new-named-family" name="inter-medium">
+        <font weight="500" style="normal">Inter-Medium.otf</font>
+    </family>
+    <family customizationType="new-named-family" name="inter-display-bold">
+        <font weight="700" style="normal">InterDisplay-Bold.otf</font>
+    </family>
+    <family customizationType="new-named-family" name="geist">
+        <font weight="400" style="normal">Geist-Regular.ttf</font>
+    </family>
+    <family customizationType="new-named-family" name="geist-mono">
+        <font weight="400" style="normal">GeistMono-Regular.ttf</font>
+    </family>
+    <family customizationType="new-named-family" name="ndot">
+        <font weight="400" style="normal">NDot-Regular.ttf</font>
+    </family>
+    <family customizationType="new-named-family" name="roboto-slab">
+        <font weight="400" style="normal">RobotoSlab-Regular.ttf</font>
+    </family>
+    <family customizationType="new-locale-family" lang="und-Arab" operation="append">
+        <font weight="400" style="normal">NotoSansArabic-Regular.ttf</font>
+    </family>
+    <family-list customizationType="new-named-family" name="nothing-sans">
+        <family>
+            <font weight="400" style="normal">NothingSans-Regular.ttf</font>
+        </family>
+    </family-list>
+</fonts-modification>
